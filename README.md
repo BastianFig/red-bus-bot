@@ -1,6 +1,8 @@
-# Red Bus Bot
+# MicroWatch (red-bus-bot)
 
-Consulta en tiempo real cuándo llega tu micro de **Red Santiago** directo desde tu **reloj Android (Wear OS)**.
+Consulta en tiempo real cuándo llega tu micro de **Santiago** directo desde tu **reloj Android (Wear OS)**.
+
+> Proyecto personal, gratuito y **no oficial**. No tiene relación con Red Movilidad ni con el DTPM. Por ahora solo cubre Santiago.
 
 ---
 
@@ -141,7 +143,13 @@ GET /api/nearby?lat=-33.4489&lng=-70.6693&radio=300&limit=10
 }
 ```
 
-Todos los endpoints de `/api` tienen un límite de 60 consultas por minuto por IP (responden `429` al pasarse). Los tiempos de un mismo paradero se guardan 20 segundos en memoria, así varios usuarios comparten una sola consulta a red.cl.
+Si el código de paradero no existe, `/api/buses` responde `404`.
+
+### `GET /health`
+
+Responde `{"status":"ok"}`. Sirve para monitores de disponibilidad (por ejemplo UptimeRobot); no consulta a red.cl y no cuenta para el límite de consultas.
+
+Todos los endpoints de `/api` tienen un límite de 60 consultas por minuto por IP (responden `429` al pasarse). En Render la cadena de proxys es cliente → Cloudflare → red interna → app, por eso `trust proxy` está en 3 para contar la IP real del cliente. Los tiempos de un mismo paradero se guardan 20 segundos en memoria, así varios usuarios comparten una sola consulta a red.cl.
 
 ---
 
@@ -152,6 +160,8 @@ Todos los endpoints de `/api` tienen un límite de 60 consultas por minuto por I
 - [x] Paraderos favoritos guardados en el reloj
 - [x] Paraderos cercanos con recorridos (`/api/nearby`)
 - [x] Refresco automático y buses ordenados por llegada
+- [x] Estados vacíos y de error claros, "actualizado hace X s" y vibración
+- [x] Nombre del paradero en el detalle y en favoritos
 - [ ] Notificación cuando el bus está a menos de 2 minutos
 - [ ] Login + favoritos sincronizados en la nube (Firebase)
 - [ ] Publicación en Google Play
