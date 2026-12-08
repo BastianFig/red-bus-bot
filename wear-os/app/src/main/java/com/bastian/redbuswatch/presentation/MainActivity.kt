@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Refresh
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -70,6 +72,7 @@ import com.bastian.redbuswatch.presentation.theme.RedBusWatchTheme
 import kotlinx.coroutines.delay
 
 private const val KEY_PARADERO = "paradero"
+private const val KEY_ALIAS = "alias"
 private const val MAX_RECORRIDOS = 3
 
 class MainActivity : ComponentActivity() {
@@ -103,6 +106,30 @@ fun BusApp(vm: BusViewModel = viewModel()) {
         val intent = RemoteInputIntentHelper.createActionRemoteInputIntent()
         RemoteInputIntentHelper.putRemoteInputsExtra(intent, arrayListOf(remoteInput))
         launcher.launch(intent)
+    }
+
+    // Renombrar un favorito: mismo teclado o dictado que Buscar. Se guarda qué favorito se está editando
+    var porRenombrar by rememberSaveable { mutableStateOf<String?>(null) }
+    val renombrarLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val codigo = porRenombrar
+        if (result.resultCode == Activity.RESULT_OK && codigo != null) {
+            val intent = result.data ?: return@rememberLauncherForActivityResult
+            val texto = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_ALIAS)?.toString().orEmpty()
+            vm.renombrar(codigo, texto)
+        }
+        porRenombrar = null
+    }
+
+    fun lanzarRenombrar(codigo: String) {
+        porRenombrar = codigo
+        val remoteInput = RemoteInput.Builder(KEY_ALIAS)
+            .setLabel("Nombre (vacío = quitar)")
+            .build()
+        val intent = RemoteInputIntentHelper.createActionRemoteInputIntent()
+        RemoteInputIntentHelper.putRemoteInputsExtra(intent, arrayListOf(remoteInput))
+        renombrarLauncher.launch(intent)
     }
 
     val context = LocalContext.current
@@ -160,7 +187,7 @@ fun BusApp(vm: BusViewModel = viewModel()) {
                 HorizontalPager(state = pagerState) { page ->
                     when (page) {
                         0 -> CercaPage(vm, onReintentar = { abrirCerca() })
-                        1 -> FavoritosPage(vm)
+                        1 -> FavoritosPage(vm, onRenombrar = { lanzarRenombrar(it) })
                         else -> BuscarPage(onBuscar = { lanzarInput() })
                     }
                 }
@@ -388,7 +415,7 @@ private fun CercaPage(vm: BusViewModel, onReintentar: () -> Unit) {
 }
 
 @Composable
-private fun FavoritosPage(vm: BusViewModel) {
+private fun FavoritosPage(vm: BusViewModel, onRenombrar: (String) -> Unit) {
     val haptic = LocalHapticFeedback.current
     val cantidad = vm.favorites.size
     Pantalla(
@@ -412,19 +439,28 @@ private fun FavoritosPage(vm: BusViewModel) {
         }
         items(vm.favorites, key = { it }) { fav ->
             val nombre = vm.nombreDe(fav)
+            val apodo = vm.alias[fav]
+            // Con apodo: el apodo arriba y el código debajo. Sin apodo: el código y, si se conoce, el nombre del paradero
+            val secundario = if (apodo != null) fav else nombre
             Row(verticalAlignment = Alignment.CenterVertically, modifier = tarjetaModifier(spec)) {
                 Card(
                     onClick = { vm.buscar(fav, nombre) },
                     // Card trae una altura mínima propia; una altura fija la reduce de verdad
-                    modifier = Modifier.weight(1f).height(if (nombre != null) 50.dp else 38.dp),
+                    modifier = Modifier.weight(1f).height(if (secundario != null) 50.dp else 38.dp),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                     transformation = SurfaceTransformation(spec)
                 ) {
                     Column(modifier = Modifier.fillMaxHeight(), verticalArrangement = Arrangement.Center) {
-                        Text(text = fav, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        if (nombre != null) {
+                        Text(
+                            text = apodo ?: fav,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (secundario != null) {
                             Text(
-                                text = nombre,
+                                text = secundario,
                                 fontSize = 10.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -434,6 +470,13 @@ private fun FavoritosPage(vm: BusViewModel) {
                     }
                 }
                 Spacer(Modifier.width(2.dp))
+                IconButton(onClick = { onRenombrar(fav) }, modifier = Modifier.size(28.dp)) {
+                    Icon(
+                        imageVector = Icons.Filled.Edit,
+                        contentDescription = "Cambiar nombre",
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
                 IconButton(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.Reject)
@@ -589,7 +632,8 @@ private fun BusesScreen(vm: BusViewModel) {
                 onClick = { vm.refresh() }
             )
         },
-        subtitulo = vm.nombreParadero,
+        // Si le pusiste un nombre, ese va en el subtítulo; el código ya está en el título
+        subtitulo = vm.alias[vm.paradero] ?: vm.nombreParadero,
         subtituloLineas = 2,
         extra = { TextoActualizado(desde = vm.actualizadoEn, actualizando = vm.actualizando) }
     ) { spec ->

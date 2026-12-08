@@ -25,6 +25,9 @@ private const val RADIO_CERCA_M = 300
 // Si pasó más tiempo que esto, al volver a la app se busca de nuevo con la ubicación actual
 private const val CERCA_VIGENCIA_MS = 60_000L
 
+// Largo máximo del nombre que se le puede poner a un favorito
+private const val MAX_ALIAS = 30
+
 // Si una consulta tarda más que esto, se avisa que el servidor gratuito puede estar despertando
 private const val SERVIDOR_LENTO_MS = 6_000L
 
@@ -104,21 +107,41 @@ class BusViewModel(application: Application) : AndroidViewModel(application) {
         prefs.getStringSet("favorites", emptySet())?.sorted() ?: emptyList()
 
     private fun claveNombre(codigo: String) = "nombre_$codigo"
+    private fun claveAlias(codigo: String) = "alias_$codigo"
 
     // El nombre de un favorito se guarda aparte; los favoritos antiguos sin nombre siguen funcionando
     fun nombreDe(codigo: String): String? = prefs.getString(claveNombre(codigo), null)
+
+    // Nombres que pone la persona (ej: "Camino al trabajo"). Es estado para que la pantalla se redibuje al cambiarlos
+    var alias by mutableStateOf(loadAlias())
+        private set
+
+    private fun loadAlias(): Map<String, String> =
+        prefs.all
+            .filterKeys { it.startsWith("alias_") }
+            .mapNotNull { (clave, valor) -> (valor as? String)?.let { clave.removePrefix("alias_") to it } }
+            .toMap()
+
+    // Un texto vacío quita el alias y el favorito vuelve a mostrar su código
+    fun renombrar(codigo: String, texto: String) {
+        val limpio = texto.trim().take(MAX_ALIAS)
+        if (limpio.isEmpty()) prefs.edit().remove(claveAlias(codigo)).apply()
+        else prefs.edit().putString(claveAlias(codigo), limpio).apply()
+        alias = loadAlias()
+    }
 
     fun toggleFavorite(codigo: String) {
         val current = prefs.getStringSet("favorites", emptySet())?.toMutableSet() ?: mutableSetOf()
         val editor = prefs.edit()
         if (current.remove(codigo)) {
-            editor.remove(claveNombre(codigo))
+            editor.remove(claveNombre(codigo)).remove(claveAlias(codigo))
         } else {
             current.add(codigo)
             if (codigo == paradero) nombreParadero?.let { editor.putString(claveNombre(codigo), it) }
         }
         editor.putStringSet("favorites", current).apply()
         favorites = current.sorted()
+        alias = loadAlias()
     }
 
     fun isFavorite(paradero: String) = favorites.contains(paradero)
